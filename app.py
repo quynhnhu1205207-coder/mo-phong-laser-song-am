@@ -183,14 +183,6 @@ with ca2:
     st.caption("📢 **Âm thanh phát ra Loa tại Trạm Thu (2.0s):**")
     if received:
         a_sig = ((A if use_ai else A_thu) / 150.0) * np.cos(2 * np.pi * f * t_a)
-ca1, ca2 = st.columns(2)
-with ca1:
-    st.caption(f"🎵 **Âm thanh gốc tại Trạm Phát (f = {f} Hz | A = {A_mm:.1f} mm):**")
-    st.audio(to_wav((A / 150.0) * np.cos(2 * np.pi * f * t_a)), format="audio/wav")
-with ca2:
-    st.caption("📢 **Âm thanh phát ra Loa tại Trạm Thu (2.0s):**")
-    if received:
-        a_sig = ((A if use_ai else A_thu) / 150.0) * np.cos(2 * np.pi * f * t_a)
         if not use_ai and noise_env > 0:
             a_sig += np.random.normal(0, (noise_env / 150.0) * 0.5, size=t_a.shape)
     else:
