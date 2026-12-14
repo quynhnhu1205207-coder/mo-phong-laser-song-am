@@ -11,32 +11,32 @@ st.set_page_config(page_title="Mô phỏng Sóng âm & Phản xạ Laser", layou
 st.markdown("""
     <style>
         .block-container {
-            padding-top: 1.2rem !important;
-            padding-bottom: 0.5rem !important;
-            padding-left: 2rem !important;
-            padding-right: 2rem !important;
+            padding-top: 1.0rem !important;
+            padding-bottom: 0.4rem !important;
+            padding-left: 1.8rem !important;
+            padding-right: 1.8rem !important;
         }
         h1 {
-            font-size: 1.55rem !important;
+            font-size: 1.45rem !important;
             margin-bottom: 0.2rem !important;
             padding-bottom: 0.2rem !important;
         }
         h3 {
-            font-size: 1.05rem !important;
+            font-size: 1.0rem !important;
             margin-top: 0.1rem !important;
-            margin-bottom: 0.3rem !important;
+            margin-bottom: 0.25rem !important;
         }
         hr {
-            margin-top: 0.4rem !important;
-            margin-bottom: 0.4rem !important;
+            margin-top: 0.35rem !important;
+            margin-bottom: 0.35rem !important;
         }
         .stAlert {
-            padding: 0.45rem 0.8rem !important;
+            padding: 0.4rem 0.8rem !important;
             margin-top: 0.2rem !important;
             margin-bottom: 0.2rem !important;
         }
         section[data-testid="stSidebar"] .block-container {
-            padding-top: 1rem !important;
+            padding-top: 0.8rem !important;
         }
     </style>
 """, unsafe_allow_html=True)
@@ -65,22 +65,52 @@ def get_trained_ai():
 
 ai_model = get_trained_ai()
 
-# --- THANH ĐIỀU KHIỂN BÊN TRÁI (GỌN GÀNG) ---
-st.sidebar.header("🔦 1. Trạm Phát (Laser)")
+# --- HÀM TẠO CẶP THANH TRƯỢT + Ô NHẬP SỐ ĐỒNG BỘ 2 CHIỀU ---
+def synced_control(label, min_val, max_val, default_val, step, key_prefix, fmt=None):
+    s_key = f"{key_prefix}_slider"
+    n_key = f"{key_prefix}_num"
+    if s_key not in st.session_state:
+        st.session_state[s_key] = default_val
+    if n_key not in st.session_state:
+        st.session_state[n_key] = default_val
+
+    def update_from_slider():
+        st.session_state[n_key] = st.session_state[s_key]
+
+    def update_from_num():
+        st.session_state[s_key] = st.session_state[n_key]
+
+    st.sidebar.markdown(f"<small><b>{label}</b></small>", unsafe_allow_html=True)
+    c_sl, c_num = st.sidebar.columns([2.2, 1.1])
+    with c_sl:
+        st.slider(
+            label, min_value=min_val, max_value=max_val, step=step,
+            key=s_key, on_change=update_from_slider, label_visibility="collapsed"
+        )
+    with c_num:
+        st.number_input(
+            label, min_value=min_val, max_value=max_val, step=step, format=fmt,
+            key=n_key, on_change=update_from_num, label_visibility="collapsed"
+        )
+    return st.session_state[s_key]
+
+# --- THANH ĐIỀU KHIỂN BÊN TRÁI ---
+st.sidebar.header("🔦 1. Trạm Phát (Laser & Nguồn âm)")
 laser_on = st.sidebar.toggle("Bật nguồn Diode Laser 5V", value=True)
-laser_angle = st.sidebar.slider("Góc chiếu tia Laser (°)", -30.0, 60.0, 36.9, step=0.1)
-f = st.sidebar.slider("Tần số sóng âm f (Hz)", 100, 1000, 460, step=20)
-A = st.sidebar.slider("Biên độ sóng âm A (mV)", 10, 150, 100, step=10)
+laser_angle = synced_control("Góc chiếu tia Laser (°)", -90.0, 90.0, 36.9, 0.1, "laser_ang", "%.1f")
+f = synced_control("Tần số sóng âm f (Hz)", 100, 1000, 460, 10, "freq", "%d")
+A_mm = synced_control("Biên độ dao động nguồn âm A (mm)", 1.0, 15.0, 10.0, 0.5, "amp_mm", "%.1f")
+A = A_mm * 10.0  # Quy đổi biên độ cơ học (mm) sang biên độ điện áp cảm biến quang (mV)
 
 st.sidebar.header("🪞 2. Lá chắn & Hệ gương")
 shield_on = st.sidebar.toggle("Đặt lá chắn đen lên bàn", value=True)
-shield_x = st.sidebar.slider("Vị trí đặt lá chắn X (cm)", 15.0, 85.0, 50.0, step=1.0)
-shield_width = st.sidebar.slider("Bề rộng lá chắn Y (cm)", 6.0, 30.0, 18.0, step=1.0)
-angle1 = st.sidebar.slider("Góc nghiêng Gương 1 (°)", -45.0, 45.0, 18.4, step=0.2)
-angle2 = st.sidebar.slider("Góc nghiêng Gương 2 (°)", -45.0, 45.0, -18.4, step=0.2)
+shield_x = synced_control("Vị trí đặt lá chắn X (cm)", 15.0, 85.0, 50.0, 0.5, "sh_x", "%.1f")
+shield_width = synced_control("Bề rộng lá chắn Y (cm)", 6.0, 30.0, 18.0, 0.5, "sh_w", "%.1f")
+angle1 = synced_control("Góc nghiêng Gương 1 (°)", -45.0, 45.0, 18.4, 0.2, "ang1", "%.1f")
+angle2 = synced_control("Góc nghiêng Gương 2 (°)", -45.0, 45.0, -18.4, 0.2, "ang2", "%.1f")
 
 st.sidebar.header("🤖 3. Xử lý AI")
-noise_env = st.sidebar.slider("Nhiễu môi trường (mV)", 0, 40, 15, step=5)
+noise_env = synced_control("Nhiễu ánh sáng môi trường (mV)", 0, 40, 15, 1, "noise", "%d")
 use_ai = st.sidebar.checkbox("Bật AI khử nhiễu (MLP)", value=True)
 
 # --- THUẬT TOÁN DÒ TIA QUANG HỌC VẬT LÝ (RAY-TRACING) ---
@@ -171,7 +201,7 @@ if laser_on:
         else:
             break
 
-# --- HÀNG 1: 2 BIỂU ĐỒ CHÍNH (THU GỌN CHIỀU CAO ĐỂ VỪA 1 KHUNG MÀN HÌNH) ---
+# --- HÀNG 1: 2 BIỂU ĐỒ CHÍNH ---
 col1, col2 = st.columns(2)
 
 with col1:
@@ -192,7 +222,7 @@ with col1:
     ax1.plot([rx_p1[0], rx_p2[0]], [rx_p1[1], rx_p2[1]], 'g-', linewidth=5, label="Trạm Thu")
     
     if shield_on:
-        ax1.plot([sh_p1[0], sh_p2[0]], [sh_p1[1], sh_p2[1]], 'k-', linewidth=4, label=f"Lá chắn (X={shield_x:.0f})")
+        ax1.plot([sh_p1[0], sh_p2[0]], [sh_p1[1], sh_p2[1]], 'k-', linewidth=4, label=f"Lá chắn (X={shield_x:.1f})")
     
     for gx, gy in [(30, 40), (70, 40)]:
         circle = plt.Circle((gx, gy), 5.0, color='gray', fill=False, linestyle=':', alpha=0.6)
@@ -211,7 +241,25 @@ with col1:
     plt.close(fig1)
 
 with col2:
-    st.subheader("2. Đồ thị sóng âm thu được (Oscilloscope)")
+    st.subheader("2. Đồ thị sóng âm thu được (Dao động ký)")
+    t = np.linspace(0, 0.01, 600)
+    attenuation = (0.95 ** bounce_count) if received else 0.0
+    A_thu = A * attenuation
+    
+    np.random.seed(42)
+    y_clean = A_thu * np.cos(2 * np.pi * f * t)
+    y_noisy = y_clean + np.random.normal(0, noise_env, size=t.shape)
+    
+    if received and use_ai:
+        window = 5
+        X_feat = np.column_stack([np.roll(y_noisy, i) for i in range(window)])
+        y_final = ai_model.predict(X_feat)
+        if np.max(np.abs(y_final)) > 0:
+            y_final = y_final * (A / np.max(np.abs(y_final)))
+    else:
+        y_final = y_noisy if laser_on else np.zeros_like(t)
+        with col2:
+    st.subheader("2. Đồ thị sóng âm thu được (Dao động ký)")
     t = np.linspace(0, 0.01, 600)
     attenuation = (0.95 ** bounce_count) if received else 0.0
     A_thu = A * attenuation
@@ -230,12 +278,22 @@ with col2:
         y_final = y_noisy if laser_on else np.zeros_like(t)
         
     fig2, ax2 = plt.subplots(figsize=(6, 2.55))
+    ax2.axhline(0, color='black', linewidth=0.9, alpha=0.6)
     if laser_on and noise_env > 0:
         ax2.plot(t * 1000, y_noisy, color='gray', alpha=0.45, linewidth=1, label="Tín hiệu thô")
-    ax2.plot(t * 1000, y_final, color='tab:blue', linewidth=1.8, label="Tín hiệu đầu ra")
+    ax2.plot(t * 1000, y_final, color='tab:blue', linewidth=1.8, label="Li độ sóng thu")
+    
+    if received:
+        A_disp = A if use_ai else A_thu
+        ax2.annotate(
+            "", xy=(0, A_disp), xytext=(0, 0),
+            arrowprops=dict(arrowstyle="<->", color="crimson", lw=1.4)
+        )
+        ax2.text(0.18, A_disp / 2.0, f"A = {A_disp:.0f} mV", color="crimson", fontsize=7.5, fontweight="bold", va="center")
+
     ax2.set_ylim(-175, 175)
-    ax2.set_xlabel("Thời gian t (ms)", fontsize=8.5)
-    ax2.set_ylabel("Điện áp thu (mV)", fontsize=8.5)
+    ax2.set_xlabel("Trục hoành Ox: Thời gian t (ms)", fontsize=8.5)
+    ax2.set_ylabel("Trục tung Oy: Li độ / Điện áp (mV)", fontsize=8.5)
     ax2.tick_params(labelsize=8)
     ax2.grid(True, linestyle='--', alpha=0.5)
     ax2.legend(loc="upper right", fontsize=7)
@@ -243,13 +301,14 @@ with col2:
     st.pyplot(fig2)
     plt.close(fig2)
 
-# --- HÀNG 2: THANH TRẠNG THÁI & TRÌNH PHÁT ÂM THANH GỌN TRÊN 1 HÀNG ---
+# --- HÀNG 2: THANH TRẠNG THÁI & TRÌNH PHÁT ÂM THANH ---
 if not laser_on:
     st.warning("🔌 Nguồn Diode Laser đang TẮT. Hãy bật công tắc ở cột bên trái để phát tia.")
 elif received:
     A_out = A if use_ai else A_thu
+    A_mm_out = A_out / 10.0
     mode_txt = "Truyền thẳng" if bounce_count == 0 else f"Phản xạ qua {bounce_count} gương"
-    st.success(f"🔊 Thông mạch ({mode_txt})! V_PP = {round(2*A_out, 1)} mV | V_RMS = {round(A_out/np.sqrt(2), 1)} mV | f = {f} Hz")
+    st.success(f"🔊 Thông mạch ({mode_txt})! Biên độ nguồn: {A_mm_out:.1f} mm ({A_out:.0f} mV) | V_PP = {round(2*A_out, 1)} mV | f = {f} Hz")
 else:
     st.error("🔇 Mất tín hiệu! Tia Laser bị lá chắn chặn lại hoặc phản xạ lệch khỏi Trạm Thu.")
 
@@ -264,7 +323,7 @@ def make_wav_bytes(sig_array):
 
 col_aud1, col_aud2 = st.columns(2)
 with col_aud1:
-    st.caption(f"🎵 **Âm thanh gốc tại Trạm Phát ({f} Hz):**")
+    st.caption(f"🎵 **Âm thanh gốc tại Trạm Phát (f = {f} Hz | A = {A_mm:.1f} mm):**")
     sig_tx = (A / 150.0) * np.cos(2 * np.pi * f * t_audio)
     st.audio(make_wav_bytes(sig_tx), format="audio/wav")
 
