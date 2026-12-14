@@ -7,7 +7,6 @@ from scipy.io.wavfile import write
 
 st.set_page_config(page_title="Mô phỏng Sóng âm & Phản xạ Laser", layout="wide")
 
-# --- CSS THU GỌN KHOẢNG TRỐNG ĐỂ NẰM GỌN TRONG 1 MÀN HÌNH LAPTOP ---
 st.markdown("""
     <style>
         .block-container {
@@ -43,7 +42,6 @@ st.markdown("""
 
 st.title("🔬 Mô phỏng Thí nghiệm Truyền Sóng Âm & Phản xạ Laser (KHTN 7)")
 
-# --- BỘ NHỚ ĐỆM HUẤN LUYỆN AI 1 LẦN DUY NHẤT ---
 @st.cache_resource
 def get_trained_ai():
     t_train = np.linspace(0, 0.02, 2000)
@@ -65,7 +63,6 @@ def get_trained_ai():
 
 ai_model = get_trained_ai()
 
-# --- HÀM TẠO CẶP THANH TRƯỢT + Ô NHẬP SỐ ĐỒNG BỘ 2 CHIỀU ---
 def synced_control(label, min_val, max_val, default_val, step, key_prefix, fmt=None):
     s_key = f"{key_prefix}_slider"
     n_key = f"{key_prefix}_num"
@@ -94,13 +91,12 @@ def synced_control(label, min_val, max_val, default_val, step, key_prefix, fmt=N
         )
     return st.session_state[s_key]
 
-# --- THANH ĐIỀU KHIỂN BÊN TRÁI ---
 st.sidebar.header("🔦 1. Trạm Phát (Laser & Nguồn âm)")
 laser_on = st.sidebar.toggle("Bật nguồn Diode Laser 5V", value=True)
 laser_angle = synced_control("Góc chiếu tia Laser (°)", -90.0, 90.0, 36.9, 0.1, "laser_ang", "%.1f")
 f = synced_control("Tần số sóng âm f (Hz)", 100, 1000, 460, 10, "freq", "%d")
 A_mm = synced_control("Biên độ dao động nguồn âm A (mm)", 1.0, 15.0, 10.0, 0.5, "amp_mm", "%.1f")
-A = A_mm * 10.0  # Quy đổi biên độ cơ học (mm) sang biên độ điện áp cảm biến quang (mV)
+A = A_mm * 10.0
 
 st.sidebar.header("🪞 2. Lá chắn & Hệ gương")
 shield_on = st.sidebar.toggle("Đặt lá chắn đen lên bàn", value=True)
@@ -113,7 +109,6 @@ st.sidebar.header("🤖 3. Xử lý AI")
 noise_env = synced_control("Nhiễu ánh sáng môi trường (mV)", 0, 40, 15, 1, "noise", "%d")
 use_ai = st.sidebar.checkbox("Bật AI khử nhiễu (MLP)", value=True)
 
-# --- THUẬT TOÁN DÒ TIA QUANG HỌC VẬT LÝ (RAY-TRACING) ---
 def intersect_segment(ray_origin, ray_dir, p1, p2):
     v1 = ray_origin - p1
     v2 = p2 - p1
@@ -201,7 +196,6 @@ if laser_on:
         else:
             break
 
-# --- HÀNG 1: 2 BIỂU ĐỒ CHÍNH ---
 col1, col2 = st.columns(2)
 
 with col1:
@@ -258,7 +252,16 @@ with col2:
             y_final = y_final * (A / np.max(np.abs(y_final)))
     else:
         y_final = y_noisy if laser_on else np.zeros_like(t)
-        with col2:
+        
+    fig2, ax2 = plt.subplots(figsize=(6, 2.55))
+    ax2.axhline(0, color='black', linewidth=0.9, alpha=0.6)
+    if laser_on and noise_env > 0:
+        ax2.plot(t * 1000, y_noisy, color='gray', alpha=0.45, linewidth=1, label="Tín hiệu thô")
+    ax2.plot(t * 1000, y_final, color='tab:blue', linewidth=1.8, label="Li độ sóng thu")
+    
+    if received:
+        A_disp = A if use_ai else A_thu
+with col2:
     st.subheader("2. Đồ thị sóng âm thu được (Dao động ký)")
     t = np.linspace(0, 0.01, 600)
     attenuation = (0.95 ** bounce_count) if received else 0.0
@@ -301,7 +304,6 @@ with col2:
     st.pyplot(fig2)
     plt.close(fig2)
 
-# --- HÀNG 2: THANH TRẠNG THÁI & TRÌNH PHÁT ÂM THANH ---
 if not laser_on:
     st.warning("🔌 Nguồn Diode Laser đang TẮT. Hãy bật công tắc ở cột bên trái để phát tia.")
 elif received:
