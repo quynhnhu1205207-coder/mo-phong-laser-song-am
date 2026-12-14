@@ -33,131 +33,160 @@ ai_model = get_trained_ai()
 # --- THANH ĐIỀU KHIỂN BÊN TRÁI ---
 st.sidebar.header("🔦 1. Điều khiển Trạm Phát (Laser)")
 laser_on = st.sidebar.toggle("Bật nguồn Diode Laser 5V", value=True)
-laser_angle = st.sidebar.slider("Góc chiếu tia Laser (độ)", -15.0, 60.0, 36.9, step=0.1, help="36.9°: Chiếu tới Gương 1 | 0.0°: Chiếu thẳng ngang")
+laser_angle = st.sidebar.slider("Góc chiếu tia Laser (độ)", -30.0, 60.0, 36.9, step=0.1, help="36.9°: Chiếu tới Gương 1 | 0.0°: Chiếu thẳng ngang")
 f = st.sidebar.slider("Tần số sóng âm f (Hz)", 100, 1000, 460, step=20)
 A = st.sidebar.slider("Biên độ sóng âm A (mV)", 10, 150, 100, step=10)
 
 st.sidebar.divider()
 st.sidebar.header("🪞 2. Vị trí Lá chắn & Hệ gương")
 shield_on = st.sidebar.toggle("Đặt lá chắn đen lên bàn", value=True)
-shield_x = st.sidebar.slider("Vị trí đặt lá chắn X (cm)", 15.0, 85.0, 50.0, step=1.0, help="Kéo để di chuyển lá chắn dọc theo chiều dài bàn mica")
-shield_width = st.sidebar.slider("Bề rộng lá chắn Y (cm)", 10.0, 45.0, 32.0, step=1.0)
-angle1 = st.sidebar.slider("Góc nghiêng Gương 1 (độ)", 0.0, 45.0, 18.4, step=0.2)
-angle2 = st.sidebar.slider("Góc nghiêng Gương 2 (độ)", 0.0, 45.0, 18.4, step=0.2)
+shield_x = st.sidebar.slider("Vị trí đặt lá chắn X (cm)", 15.0, 85.0, 50.0, step=1.0)
+shield_width = st.sidebar.slider("Bề rộng lá chắn Y (cm)", 6.0, 30.0, 18.0, step=1.0)
+angle1 = st.sidebar.slider("Góc nghiêng Gương 1 (độ)", -45.0, 45.0, 18.4, step=0.2)
+angle2 = st.sidebar.slider("Góc nghiêng Gương 2 (độ)", -45.0, 45.0, -18.4, step=0.2)
 
 st.sidebar.divider()
 st.sidebar.header("🤖 3. Mô-đun xử lý AI")
 noise_env = st.sidebar.slider("Nhiễu ánh sáng môi trường (mV)", 0, 40, 15, step=5)
 use_ai = st.sidebar.checkbox("Bật AI khử nhiễu & tái tạo sóng (MLP)", value=True)
 
-# --- HÀM KIỂM TRA VA CHẠM TIA LASER VỚI LÁ CHẮN TẠI VỊ TRÍ shield_x ---
-def check_shield_hit(p1, p2):
-    if not shield_on:
+# --- THUẬT TOÁN DÒ TIA QUANG HỌC VẬT LÝ (RAY-TRACING) ---
+def intersect_segment(ray_origin, ray_dir, p1, p2):
+    v1 = ray_origin - p1
+    v2 = p2 - p1
+    v3 = np.array([-ray_dir[1], ray_dir[0]])
+    dot = np.dot(v2, v3)
+    if abs(dot) < 1e-8:
         return None
-    x1, y1 = p1
-    x2, y2 = p2
-    if (x1 <= shield_x <= x2) or (x2 <= shield_x <= x1):
-        if abs(x2 - x1) < 1e-6:
-            return None
-        t_hit = (shield_x - x1) / (x2 - x1)
-        y_hit = y1 + t_hit * (y2 - y1)
-        if 0.0 <= y_hit <= shield_width:
-            return (shield_x, y_hit)
+    t1 = np.cross(v2, v1) / dot
+    t2 = np.dot(v1, v3) / dot
+    if t1 > 1e-4 and 0.0 <= t2 <= 1.0:
+        return t1, ray_origin + t1 * ray_dir
     return None
 
-# --- TÍNH TOÁN ĐƯỜNG TRUYỀN QUANG HỌC TRÊN MẶT BÀN ---
-direct_pass = False
-mirror_pass = False
-ray_points = [(10.0, 25.0)]
+# Định nghĩa các vật thể trên bàn quang học (100 x 50 cm)
+# Gương 1 tại (30, 40), Gương 2 tại (70, 40), chiều dài mỗi gương 10 cm
+L_mirror = 5.0
+r1, r2 = np.radians(angle1), np.radians(angle2)
+m1_p1 = np.array([30.0 - L_mirror * np.cos(r1), 40.0 - L_mirror * np.sin(r1)])
+m1_p2 = np.array([30.0 + L_mirror * np.cos(r1), 40.0 + L_mirror * np.sin(r1)])
+m2_p1 = np.array([70.0 - L_mirror * np.cos(r2), 40.0 - L_mirror * np.sin(r2)])
+m2_p2 = np.array([70.0 + L_mirror * np.cos(r2), 40.0 + L_mirror * np.sin(r2)])
+
+# Lá chắn đặt cân đối quanh trục Y = 25 cm
+sh_p1 = np.array([shield_x, 25.0 - shield_width / 2.0])
+sh_p2 = np.array([shield_x, 25.0 + shield_width / 2.0])
+
+# Cảm biến Trạm Thu tại (90, 25) rộng 4 cm
+rx_p1 = np.array([90.0, 23.0])
+rx_p2 = np.array([90.0, 27.0])
+
+# Biên bàn thí nghiệm
+walls = [
+    (np.array([0.0, 0.0]), np.array([100.0, 0.0])),
+    (np.array([100.0, 0.0]), np.array([100.0, 50.0])),
+    (np.array([100.0, 50.0]), np.array([0.0, 50.0])),
+    (np.array([0.0, 50.0]), np.array([0.0, 0.0]))
+]
+
+ray_points = [np.array([10.0, 25.0])]
+received = False
+bounce_count = 0
 
 if laser_on:
-    rad_laser = np.radians(laser_angle)
-    if abs(laser_angle - 36.9) <= 1.2:
-        hit1 = check_shield_hit((10.0, 25.0), (30.0, 40.0))
-        if hit1:
-            ray_points.append(hit1)
+    curr_pos = np.array([10.0, 25.0])
+    rad_l = np.radians(laser_angle)
+    curr_dir = np.array([np.cos(rad_l), np.sin(rad_l)])
+    
+    for _ in range(5):  # Cho phép phản xạ tối đa 5 lần
+        closest_t = float('inf')
+        hit_point = None
+        hit_type = None
+        hit_normal = None
+        
+        # Kiểm tra va chạm Gương 1 & Gương 2
+        for m_idx, (mp1, mp2, ang) in enumerate([(m1_p1, m1_p2, r1), (m2_p1, m2_p2, r2)]):
+            res = intersect_segment(curr_pos, curr_dir, mp1, mp2)
+            if res and res[0] < closest_t:
+                closest_t, hit_point = res
+                hit_type = "mirror"
+                hit_normal = np.array([-np.sin(ang), np.cos(ang)])
+                
+        # Kiểm tra va chạm Lá chắn
+        if shield_on:
+            res = intersect_segment(curr_pos, curr_dir, sh_p1, sh_p2)
+            if res and res[0] < closest_t:
+                closest_t, hit_point = res
+                hit_type = "shield"
+                
+        # Kiểm tra va chạm Trạm Thu
+        res = intersect_segment(curr_pos, curr_dir, rx_p1, rx_p2)
+        if res and res[0] < closest_t:
+            closest_t, hit_point = res
+            hit_type = "receiver"
+            
+        # Kiểm tra va chạm mép bàn
+        for wp1, wp2 in walls:
+            res = intersect_segment(curr_pos, curr_dir, wp1, wp2)
+            if res and res[0] < closest_t:
+                closest_t, hit_point = res
+                hit_type = "wall"
+                
+        if hit_point is None:
+            break
+            
+        ray_points.append(hit_point)
+        if hit_type == "receiver":
+            received = True
+            break
+        elif hit_type == "mirror":
+            bounce_count += 1
+            curr_pos = hit_point
+            # Công thức vector phản xạ chuẩn: R = D - 2*(D.N)*N
+            curr_dir = curr_dir - 2.0 * np.dot(curr_dir, hit_normal) * hit_normal
         else:
-            ray_points.append((30.0, 40.0))
-            theta_ref1 = np.radians(2 * angle1 - laser_angle)
-            if abs(angle1 - 18.4) <= 1.2:
-                hit2 = check_shield_hit((30.0, 40.0), (70.0, 40.0))
-                if hit2:
-                    ray_points.append(hit2)
-                else:
-                    ray_points.append((70.0, 40.0))
-                    if abs(angle2 - 18.4) <= 1.2:
-                        hit3 = check_shield_hit((70.0, 40.0), (90.0, 25.0))
-                        if hit3:
-                            ray_points.append(hit3)
-                        else:
-                            ray_points.append((90.0, 25.0))
-                            mirror_pass = True
-                    else:
-                        theta_ref2 = np.radians(-2 * angle2)
-                        p_end2 = (95.0, np.clip(40.0 + 25.0 * np.tan(theta_ref2), 0.0, 50.0))
-                        hit_err2 = check_shield_hit((70.0, 40.0), p_end2)
-                        ray_points.append(hit_err2 if hit_err2 else p_end2)
-            else:
-                p_end1 = (90.0, np.clip(40.0 + 60.0 * np.tan(theta_ref1), 0.0, 50.0))
-                hit_err1 = check_shield_hit((30.0, 40.0), p_end1)
-                ray_points.append(hit_err1 if hit_err1 else p_end1)
-    else:
-        y_at_rx = 25.0 + (90.0 - 10.0) * np.tan(rad_laser)
-        if abs(y_at_rx - 25.0) <= 1.5:
-            p_target = (90.0, 25.0)
-            hit_dir = check_shield_hit((10.0, 25.0), p_target)
-            if hit_dir:
-                ray_points.append(hit_dir)
-            else:
-                ray_points.append(p_target)
-                direct_pass = True
-        else:
-            p_end = (95.0, np.clip(25.0 + 85.0 * np.tan(rad_laser), 0.0, 50.0))
-            hit_free = check_shield_hit((10.0, 25.0), p_end)
-            ray_points.append(hit_free if hit_free else p_end)
-
-received = laser_on and (direct_pass or mirror_pass)
+            break
 
 col1, col2 = st.columns(2)
 
-# --- CỘT 1: SƠ ĐỒ BÀN QUANG HỌC (NHÌN TỪ TRÊN XUỐNG) ---
+# --- CỘT 1: SƠ ĐỒ BÀN QUANG HỌC ---
 with col1:
     st.subheader("1. Sơ đồ mặt bàn quang học (Nhìn từ trên xuống)")
-    fig1, ax1 = plt.subplots(figsize=(6, 3.5))
+    fig1, ax1 = plt.subplots(figsize=(6, 3.3))
     ax1.set_xlim(0, 100)
     ax1.set_ylim(0, 50)
+    ax1.set_aspect('equal')  # Khóa tỷ lệ 1:1 để góc xoay và tia phản xạ khớp tuyệt đối
     ax1.set_facecolor('#f4f8fb')
-    ax1.set_xlabel("Trục tọa độ X dọc bàn mica (cm)")
-    ax1.set_ylabel("Trục tọa độ Y ngang bàn (cm)")
+    ax1.set_xlabel("Trục X dọc bàn mica (cm)")
+    ax1.set_ylabel("Trục Y ngang bàn (cm)")
     ax1.grid(True, linestyle='--', alpha=0.5, color='#88aacc')
     
-    # Vẽ Trạm Phát & Nòng Laser
-    ax1.plot(10, 25, 'rs', markersize=10, label="Trạm Phát (Laser 5V)")
+    # Trạm Phát & Nòng Laser
+    ax1.plot(10, 25, 'rs', markersize=9, label="Trạm Phát (Laser 5V)")
     rad_gun = np.radians(laser_angle)
-    ax1.plot([10, 10 + 4.5*np.cos(rad_gun)], [25, 25 + 4.5*np.sin(rad_gun)], 'darkred', linewidth=4)
+    ax1.plot([10, 10 + 4.5*np.cos(rad_gun)], [25, 25 + 4.5*np.sin(rad_gun)], 'darkred', linewidth=3.5)
     
-    # Vẽ Trạm Thu
-    ax1.plot(90, 25, 'gs', markersize=10, label="Trạm Thu (Pin mặt trời)")
+    # Trạm Thu
+    ax1.plot([rx_p1[0], rx_p2[0]], [rx_p1[1], rx_p2[1]], 'g-', linewidth=6, label="Trạm Thu (Pin mặt trời)")
     
-    # Vẽ lá chắn di động tại vị trí shield_x
+    # Lá chắn
     if shield_on:
-        ax1.bar(shield_x, shield_width, width=1.8, bottom=0, color='#222222', label=f"Lá chắn (X = {shield_x:.0f} cm)")
+        ax1.plot([sh_p1[0], sh_p2[0]], [sh_p1[1], sh_p2[1]], 'k-', linewidth=4.5, label=f"Lá chắn (X = {shield_x:.0f} cm)")
     
-    # Vẽ 2 gương phẳng + vòng chia độ
+    # Vòng chia độ & 2 gương phẳng
     for gx, gy in [(30, 40), (70, 40)]:
-        circle = plt.Circle((gx, gy), 4.5, color='gray', fill=False, linestyle=':', alpha=0.6)
+        circle = plt.Circle((gx, gy), 5.0, color='gray', fill=False, linestyle=':', alpha=0.6)
         ax1.add_patch(circle)
-    rad1, rad2 = np.radians(angle1), np.radians(angle2)
-    ax1.plot([30 - 4.5*np.cos(rad1), 30 + 4.5*np.cos(rad1)], [40 - 4.5*np.sin(rad1), 40 + 4.5*np.sin(rad1)], 'b-', linewidth=3.5, label="Gương phẳng 1 & 2")
-    ax1.plot([70 - 4.5*np.cos(rad2), 70 + 4.5*np.cos(rad2)], [40 + 4.5*np.sin(rad2), 40 - 4.5*np.sin(rad2)], 'b-', linewidth=3.5)
+    ax1.plot([m1_p1[0], m1_p2[0]], [m1_p1[1], m1_p2[1]], 'b-', linewidth=3.5, label="Gương phẳng 1 & 2")
+    ax1.plot([m2_p1[0], m2_p2[0]], [m2_p1[1], m2_p2[1]], 'b-', linewidth=3.5)
     
     # Vẽ đường đi tia Laser
     if laser_on and len(ray_points) > 1:
-        xs, ys = zip(*ray_points)
-        ax1.plot(xs, ys, 'r-', linewidth=2, label="Tia Laser")
-        ax1.plot(xs[-1], ys[-1], 'ro', markersize=5.5)
+        pts = np.array(ray_points)
+        ax1.plot(pts[:, 0], pts[:, 1], 'r-', linewidth=1.8, label="Tia Laser")
+        ax1.plot(pts[-1, 0], pts[-1, 1], 'ro', markersize=5)
         
-    ax1.legend(loc="lower right", fontsize=7.5)
+    ax1.legend(loc="lower right", fontsize=7)
     st.pyplot(fig1)
     plt.close(fig1)
 
@@ -166,7 +195,8 @@ with col2:
     st.subheader("2. Đồ thị sóng âm thu được (Oscilloscope)")
     t = np.linspace(0, 0.01, 600)
     
-    attenuation = 1.0 if direct_pass else (0.9 if mirror_pass else 0.0)
+    # Mỗi lần phản xạ gương suy hao 5% cường độ sáng
+    attenuation = (0.95 ** bounce_count) if received else 0.0
     A_thu = A * attenuation
     
     np.random.seed(42)
@@ -182,7 +212,7 @@ with col2:
     else:
         y_final = y_noisy if laser_on else np.zeros_like(t)
         
-    fig2, ax2 = plt.subplots(figsize=(6, 3.5))
+    fig2, ax2 = plt.subplots(figsize=(6, 3.3))
     if laser_on and noise_env > 0:
         ax2.plot(t * 1000, y_noisy, color='gray', alpha=0.45, linewidth=1, label="Tín hiệu thô (có nhiễu)")
     ax2.plot(t * 1000, y_final, color='tab:blue', linewidth=2, label="Tín hiệu đầu ra")
@@ -198,10 +228,10 @@ with col2:
         st.warning("🔌 Nguồn Diode Laser đang TẮT. Hãy bật công tắc ở cột bên trái để phát tia.")
     elif received:
         A_out = A if use_ai else A_thu
-        mode_txt = "Truyền thẳng" if direct_pass else "Phản xạ qua 2 gương vượt vật cản"
+        mode_txt = "Truyền thẳng" if bounce_count == 0 else f"Phản xạ qua {bounce_count} gương"
         st.success(f"🔊 Thông mạch ({mode_txt})! V_PP = {round(2*A_out, 1)} mV | V_RMS = {round(A_out/np.sqrt(2), 1)} mV | f = {f} Hz")
     else:
-        st.error(f"🔇 Mất tín hiệu! Tia Laser bị lá chắn tại X = {shield_x:.0f} cm chặn lại hoặc chiếu lệch gương.")
+        st.error("🔇 Mất tín hiệu! Tia Laser bị lá chắn chặn lại hoặc phản xạ lệch khỏi Trạm Thu.")
 
 # --- PHẦN 3: NGHE THỬ ÂM THANH TÁI TẠO ---
 st.divider()
@@ -220,15 +250,3 @@ col_aud1, col_aud2 = st.columns(2)
 with col_aud1:
     st.write(f"**Âm thanh gốc tại Trạm Phát ({f} Hz):**")
     sig_tx = (A / 150.0) * np.cos(2 * np.pi * f * t_audio)
-    st.audio(make_wav_bytes(sig_tx), format="audio/wav")
-
-with col_aud2:
-    st.write("**Âm thanh phát ra Loa tại Trạm Thu:**")
-    if received:
-        amp_ratio = (A if use_ai else A_thu) / 150.0
-        audio_sig = amp_ratio * np.cos(2 * np.pi * f * t_audio)
-        if not use_ai and noise_env > 0:
-            audio_sig += np.random.normal(0, (noise_env / 150.0) * 0.5, size=t_audio.shape)
-    else:
-        audio_sig = np.zeros_like(t_audio)
-    st.audio(make_wav_bytes(audio_sig), format="audio/wav")
