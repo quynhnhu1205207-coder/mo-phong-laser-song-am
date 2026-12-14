@@ -14,8 +14,8 @@ def get_trained_ai():
     t_train = np.linspace(0, 0.02, 2000)
     X_list, y_list = [], []
     np.random.seed(42)
-    for freq_sample in:
-        for amp_sample in:
+    for freq_sample in range(100, 1001, 200):
+        for amp_sample in range(20, 151, 40):
             clean = amp_sample * np.cos(2 * np.pi * freq_sample * t_train)
             noisy = clean + np.random.normal(0, 15, size=t_train.shape)
             window = 5
