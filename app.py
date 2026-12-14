@@ -55,15 +55,15 @@ def intersect_segment(ray_origin, ray_dir, p1, p2):
     v1 = ray_origin - p1
     v2 = p2 - p1
     v3 = np.array([-ray_dir[1], ray_dir[0]])
-    dot = np.dot(v2, v3)
+    dot = v2[0] * v3[0] + v2[1] * v3[1]
     if abs(dot) < 1e-8:
         return None
-    t1 = np.cross(v2, v1) / dot
-    t2 = np.dot(v1, v3) / dot
+    cross_2d = v2[0] * v1[1] - v2[1] * v1[0]
+    t1 = cross_2d / dot
+    t2 = (v1[0] * v3[0] + v1[1] * v3[1]) / dot
     if t1 > 1e-4 and 0.0 <= t2 <= 1.0:
         return t1, ray_origin + t1 * ray_dir
     return None
-
 # Định nghĩa các vật thể trên bàn quang học (100 x 50 cm)
 # Gương 1 tại (30, 40), Gương 2 tại (70, 40), chiều dài mỗi gương 10 cm
 L_mirror = 5.0
