@@ -250,3 +250,16 @@ col_aud1, col_aud2 = st.columns(2)
 with col_aud1:
     st.write(f"**Âm thanh gốc tại Trạm Phát ({f} Hz):**")
     sig_tx = (A / 150.0) * np.cos(2 * np.pi * f * t_audio)
+    st.audio(make_wav_bytes(sig_tx), format="audio/wav")
+
+with col_aud2:
+    st.write("**Âm thanh phát ra Loa tại Trạm Thu:**")
+    if received:
+        amp_ratio = (A if use_ai else A_thu) / 150.0
+        audio_sig = amp_ratio * np.cos(2 * np.pi * f * t_audio)
+        if not use_ai and noise_env > 0:
+            audio_sig += np.random.normal(0, (noise_env / 150.0) * 0.5, size=t_audio.shape)
+    else:
+        audio_sig = np.zeros_like(t_audio)
+    st.audio(make_wav_bytes(audio_sig), format="audio/wav")
+
